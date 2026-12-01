@@ -1,0 +1,63 @@
+; Supplied sensing knowledge. These models are authored, not learned.
+; "localized" means the object AND destination have been measured this run.
+; Cached coordinates remain known off-screen in this initial-discovery experiment.
+localized:(ont 1) [[SYNC_ONCE now 1 forever root nil]]
+perception_ready:(ent 1) [[SYNC_ONCE now 1 forever root nil]]
+
+; The motor/vision skill behind measure searches the calibrated workspace.
+; Its outcome is an observation, not a predetermined object position.
+M_inspect:(mdl [H: (ti T0: T1:)] []
+   (fact (cmd measure [H:] :) T2: T1_cmd: : :)
+   (fact (mk.val s localized 1 :) T1_RHS: T3: : :)
+[]
+   T1_RHS:(+ T0 100ms)
+   T3:(+ T1 100ms)
+[]
+   T2:(- T1_RHS 80ms)
+   T1_cmd:(- T3 100ms)
+   T0:(- T1_RHS 100ms)
+   T1:(- T3 100ms)
+[stdin] 1 1 1 1 1) [[SYNC_ONCE now 0 forever primary nil 1]]
+
+M_inspect_context:(mdl [] []
+   (fact (icst S0 [] [H: P:] : :) T0: T1: : :)
+   (fact (imdl M_inspect [H: (ti T0: T1:)] [T1_RHS: T3:] : :) T0: T1: : :)
+|[]
+|[]
+[stdin] 1 1 1 1 1) [[SYNC_ONCE now 0 forever primary nil 1]]
+
+; A supplied epistemic goal: obtain localization before transport.
+; The drive requests an outcome. Backward chaining must choose measure.
+M_perception_goal:(mdl [] []
+   (fact (mk.val s localized 1 1) T0: T1: 1 1)
+   (fact perception_ready T0: T1: ::)
+|[]
+|[]
+[stdin drives] 1 1 1 0 1) [[SYNC_ONCE now 0 forever primary nil 1]]
+
+pgm_need_position:(pgm [] []
+   (ptn (fact (mk.val s localized 0 :) After: Before: ::) [])
+[]
+   (>= After (+ this.vw.ijt DRIVE_START))
+[]
+   (inj [F:(fact perception_ready After (+ Before 500ms) 1 1) []])
+   (inj [G:(goal F self nil 1) []])
+   (inj []
+      (fact G T0:(+ After 10ms) T0 1 1)
+      [SYNC_ONCE T0 1 forever primary nil]
+   )
+   (prb [1 "print" "GOAL: obtain visual localization" []])
+1) |[]
+(ipgm pgm_need_position [] RUN_ALWAYS MAX_TIME VOLATILE NOTIFY 1) []
+   [SYNC_ONCE now 0 forever primary nil 1]
+
+; Device plumbing: only an actual, non-simulated AERA command goal is ejected.
+pgm_eject_inspect:(pgm [] []
+   (ptn (fact G:(goal (fact (cmd measure [H:] :) ::) ::) ::) [])
+[]
+   (= (is_sim G) false)
+[]
+   (cmd measure [H] 1)
+1) |[]
+(ipgm pgm_eject_inspect [] RUN_ALWAYS MAX_TIME VOLATILE NOTIFY 1) []
+   [SYNC_ONCE now 0 forever primary nil 1]

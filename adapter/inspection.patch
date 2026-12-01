@@ -1,0 +1,366 @@
+--- a/AERA/main.cpp
++++ b/AERA/main.cpp
+@@ -83,10 +83,12 @@
+ //_/_/ 
+ //_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/
+ 
++#include <winsock2.h>
+ #include "decompiler.h"
+ #include "IODevices/TCP/tcp_io_device.h"
+ #include "IODevices/video_screen/video_screen_io_device.h"
+ #include "test_mem.h"
++#include "webots_io.h"
+ #include "init.h"
+ #include "image_impl.h"
+ #include "settings.h"
+@@ -317,7 +319,10 @@
+     r_comp::Image *image;
+ 
+     r_exec::_Mem* mem;
+-    if (settings.io_device_.compare("test_mem") == 0) {
++    if (settings.io_device_.compare("webots_io") == 0) {
++      mem = new WebotsIo<r_exec::LObject, r_exec::MemStatic>();
++    }
++    else if (settings.io_device_.compare("test_mem") == 0) {
+       if (settings.get_objects_)
+         mem = new TestMem<r_exec::LObject, r_exec::MemStatic>();
+       else
+--- a/usr_operators/usr_operators.cpp
++++ b/usr_operators/usr_operators.cpp
+@@ -83,6 +83,7 @@
+ //_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/
+ 
+ #include "usr_operators.h"
++r_exec::Controller* inspection_support(r_code::_View*);
+ 
+ #include "../r_exec/init.h"
+ #include "auto_focus_callback.h"
+@@ -154,12 +155,17 @@
+ 
+ uint16 GetProgramCount() {
+ 
+-  return 2;
++  return 3;
+ }
+ 
+ void GetProgramName(char *pgm_name) {
+ 
+   static uint16 pgm_index = 0;
++  if(pgm_index==2) {
++    strcpy(pgm_name,"inspection_support");
++    ++pgm_index;
++    return;
++  }
+ 
+   if (pgm_index == 0) {
+ 
+@@ -207,6 +213,8 @@
+ }
+ 
+ void* GetUserOperatorFunction(const char* function_name) {
++  if(strcmp(function_name,"inspection_support")==0)
++    return (void*)&inspection_support;
+   if (strcmp(function_name, "Init") == 0)
+     return (void*)&Init;
+   else if (strcmp(function_name, "GetOperatorCount") == 0)
+--- a/AERA/replicode_v1.2/webots-planning.replicode
++++ b/AERA/replicode_v1.2/webots-planning.replicode
+@@ -1,3 +1,4 @@
++; IIIM hand-grab-sphere: external Webots adapter, seeded planning demonstration.
+ ; AGI-13 Summer School - AERA 6. Example by Eric Nivel.
+ ; https://www.youtube.com/watch?v=LDbOHxUtVlU&t=5561
+ ; A robotic arm is holding a cube and needs to put a sphere somewhere.
+@@ -21,25 +22,6 @@
+ ; This is needed for S3.
+ (|fact s_is_a_hand 0s:0ms:0us GIGASEC 1 1) [[SYNC_AXIOM now 1 forever stdin nil]]
+ 
+-; Internal state used by the programs to emulate the environment.
+-; (mk.val e1 emulator_state [Holding_obj Pos_h Pos_c Pos_s])
+-e1:(ent 1) [[SYNC_ONCE now 1 forever root nil]]
+-emulator_state:(ont 1) [[SYNC_ONCE now 0 forever root nil]]
+-; Inject the emulator state into the emulator group.
+-emulator:(std_grp 2 0 0 0 []) [[SYNC_ONCE now 0 forever root nil COV_OFF 0]]
+-
+-; This program runs in the primary group to re-inject any (fact (goal (fact (cmd ::)))) into emulator.
+-pgm_inject_in_emulator_group:(pgm [] []
+-   (ptn f_G:(fact G:(goal (fact (cmd ::) ::) ::) ::) [])
+-[]
+-   ; Only re-inject non-simulation goals.
+-   (= (is_sim G) false)
+-[]
+-   (inj [f_G [SYNC_ONCE (now) 1 1 emulator nil]])
+-1) |[]
+-(ipgm pgm_inject_in_emulator_group [] RUN_ALWAYS MAX_TIME VOLATILE NOTIFY 1) []
+-   [SYNC_ONCE now 0 forever primary nil 1]
+-
+ ; Hand H has position P.
+ S0:(cst [] []
+    (fact (mk.val H: essence hand :) T0: T1: : :); Changed X to hand.
+@@ -175,15 +157,11 @@
+ 
+ !def DRIVE_START 300ms
+ 
+-; Initial conditions.
++
+ start:(pgm [] [] [] []
+-   (inj [State:(mk.val e1 emulator_state [c pH0 pH0 pS0] 1) []])
+-   (inj []
+-      (fact State After:(now) (+ After sampling_period) 1 1)
+-      [SYNC_PERIODIC now 1 1 emulator nil]
+-   )
+-1) |[]
+-(ipgm start [] RUN_ONCE sampling_period VOLATILE NOTIFY 1) [[SYNC_ONCE now 0 forever stdin nil 1]]
++   (cmd ready ["webots-iiim"] 1)
++1) |[]
++(ipgm start [] RUN_ONCE 0s VOLATILE NOTIFY 1) [[SYNC_ONCE now 0 forever stdin nil 1]]
+ 
+ m_drive:(mdl [] []
+    ; The goal target timings are the same as the drive timings.
+@@ -195,7 +173,7 @@
+ 
+ pgm_inject_drive:(pgm [] []
+    ; This fact repeats periodically. We use it as a "heartbeat".
+-   (ptn (fact (mk.val h essence hand :) After: Before: ::) [])
++   (ptn (fact (mk.val h position : :) After: Before: ::) [])
+ []
+    (>= After (+ this.vw.ijt DRIVE_START))
+ []
+@@ -212,209 +190,35 @@
+ (ipgm pgm_inject_drive [] RUN_ALWAYS MAX_TIME VOLATILE NOTIFY 1) []
+    [SYNC_ONCE now 0 forever primary nil 1]
+ 
+-; Before DRIVE_START, just re-inject the same values.
+-pgm_before_drive:(pgm [] []
+-   (ptn (fact (mk.val e1 emulator_state [Holding_obj: Pos_h: Pos_c: Pos_s:] :) After: Before: ::) [])
+-[]
+-   (< After (+ this.vw.ijt DRIVE_START))
+-[]
+-   ; All state variables keep the same value.
+-   (inj [Next_state:(mk.val e1 emulator_state [Holding_obj Pos_h Pos_c Pos_s] 1) []])
+-   (inj []
+-      (fact Next_state (+ After sampling_period) (+ Before sampling_period) 1 1)
+-      [SYNC_PERIODIC (+ After sampling_period) 1 1 emulator nil]
+-   )
+-1) |[]
+-(ipgm pgm_before_drive [] RUN_ALWAYS MAX_TIME VOLATILE NOTIFY 1) []
+-   [SYNC_ONCE now 0 forever emulator nil 1]
+-
+-pgm_cmd_move_h_holding_c:(pgm [] []
+-   (ptn (fact G:(goal (fact (cmd move [h DeltaP_in:] ::) Cmd_after: Cmd_before: ::) ::) ::) [])
+-   (ptn (fact (mk.val e1 emulator_state [Holding_obj: Pos_h: Pos_c: Pos_s:] :) After: Before: ::) [])
+-[]
+-   (= Holding_obj c)
++pgm_eject_cmd_move:(pgm [] []
++   (ptn (fact G:(goal (fact (cmd move [H: D:] :) ::) ::) ::) [])
++[]
++   ; Only eject non-simulation goals.
+    (= (is_sim G) false)
+-   (< Cmd_after Before)
+-   (> Cmd_before After)
+-[]
+-   ; Limit DeltaP to +/- 20. Inject the fact that the command was executed.
+-   ; (/ DeltaP_in (dis 0 DeltaP_in))) is DeltaP_in normalized to size 1.
+-   (inj [Command:(cmd move [h DeltaP:(* (min 20 (dis p_zero DeltaP_in)) (/ DeltaP_in (dis p_zero DeltaP_in)))] 1) []])
+-   (inj []
+-      (fact Command (+ After 20ms) Before 1 1)
+-      [SYNC_ONCE After 1 1 stdin nil]
+-   )
+-   ; Move h by DeltaP. c moves with h.
+-   (inj [Next_state:(mk.val e1 emulator_state [Holding_obj Next_pos_h:(+ Pos_h DeltaP) Next_pos_h Pos_s] 1) []])
+-   (inj []
+-      (fact Next_state (+ After sampling_period) (+ Before sampling_period) 1 1)
+-      [SYNC_PERIODIC (+ After sampling_period) 1 1 emulator nil]
+-   )
+-   (prb [1 "print" "pgm_cmd_move_h_holding_c from command:" [Command]])
+-1) |[]
+-(ipgm pgm_cmd_move_h_holding_c [] RUN_ALWAYS MAX_TIME VOLATILE NOTIFY 1) []
+-   [SYNC_ONCE now 0 forever emulator nil 1]
+-
+-pgm_cmd_move_h_holding_s:(pgm [] []
+-   (ptn (fact G:(goal (fact (cmd move [h DeltaP_in:] ::) Cmd_after: Cmd_before: ::) ::) ::) [])
+-   (ptn (fact (mk.val e1 emulator_state [Holding_obj: Pos_h: Pos_c: Pos_s:] :) After: Before: ::) [])
+-[]
+-   (= Holding_obj s)
++[]
++   (cmd move [H D] 1)
++1) |[]
++(ipgm pgm_eject_cmd_move [] RUN_ALWAYS MAX_TIME VOLATILE NOTIFY 1) []
++   [SYNC_ONCE now 0 forever primary nil 1]
++
++pgm_eject_cmd_grab:(pgm [] []
++   (ptn (fact G:(goal (fact (cmd grab [H:] :) ::) ::) ::) [])
++[]
++   ; Only eject non-simulation goals.
+    (= (is_sim G) false)
+-   (< Cmd_after Before)
+-   (> Cmd_before After)
+-[]
+-   ; Limit DeltaP to +/- 20. Inject the fact that the command was executed.
+-   ; (/ DeltaP_in (dis 0 DeltaP_in))) is DeltaP_in normalized to size 1.
+-   (inj [Command:(cmd move [h DeltaP:(* (min 20 (dis p_zero DeltaP_in)) (/ DeltaP_in (dis p_zero DeltaP_in)))] 1) []])
+-   (inj []
+-      (fact Command (+ After 20ms) Before 1 1)
+-      [SYNC_ONCE After 1 1 stdin nil]
+-   )
+-   ; Move h by DeltaP. s moves with h.
+-   (inj [Next_state:(mk.val e1 emulator_state [Holding_obj Next_pos_h:(+ Pos_h DeltaP) Pos_c Next_pos_h] 1) []])
+-   (inj []
+-      (fact Next_state (+ After sampling_period) (+ Before sampling_period) 1 1)
+-      [SYNC_PERIODIC (+ After sampling_period) 1 1 emulator nil]
+-   )
+-   (prb [1 "print" "pgm_cmd_move_h_holding_s from command:" [Command]])
+-   (prb [1 "print" "pgm_cmd_move_h_holding_s new s position:" [Next_state]])
+-1) |[]
+-(ipgm pgm_cmd_move_h_holding_s [] RUN_ALWAYS MAX_TIME VOLATILE NOTIFY 1) []
+-   [SYNC_ONCE now 0 forever emulator nil 1]
+-
+-pgm_cmd_move_h_not_holding:(pgm [] []
+-   (ptn (fact G:(goal (fact (cmd move [h DeltaP_in:] ::) Cmd_after: Cmd_before: ::) ::) ::) [])
+-   (ptn (fact (mk.val e1 emulator_state [nil Pos_h: Pos_c: Pos_s:] :) After: Before: ::) [])
+-[]
++[]
++   (cmd grab [H] 1)
++1) |[]
++(ipgm pgm_eject_cmd_grab [] RUN_ALWAYS MAX_TIME VOLATILE NOTIFY 1) []
++   [SYNC_ONCE now 0 forever primary nil 1]
++
++pgm_eject_cmd_release:(pgm [] []
++   (ptn (fact G:(goal (fact (cmd release [H:] :) ::) ::) ::) [])
++[]
++   ; Only eject non-simulation goals.
+    (= (is_sim G) false)
+-   (< Cmd_after Before)
+-   (> Cmd_before After)
+-[]
+-   ; Limit DeltaP to +/- 20. Inject the fact that the command was executed.
+-   ; (/ DeltaP_in (dis 0 DeltaP_in))) is DeltaP_in normalized to size 1.
+-   (inj [Command:(cmd move [h DeltaP:(* (min 20 (dis p_zero DeltaP_in)) (/ DeltaP_in (dis p_zero DeltaP_in)))] 1) []])
+-   (inj []
+-      (fact Command (+ After 20ms) Before 1 1)
+-      [SYNC_ONCE After 1 1 stdin nil]
+-   )
+-   ; Move h by DeltaP.
+-   (inj [Next_state:(mk.val e1 emulator_state [nil (+ Pos_h DeltaP) Pos_c Pos_s] 1) []])
+-   (inj []
+-      (fact Next_state (+ After sampling_period) (+ Before sampling_period) 1 1)
+-      [SYNC_PERIODIC (+ After sampling_period) 1 1 emulator nil]
+-   )
+-   (prb [1 "print" "pgm_cmd_move_h_not_holding from command:" [Command]])
+-1) |[]
+-(ipgm pgm_cmd_move_h_not_holding [] RUN_ALWAYS MAX_TIME VOLATILE NOTIFY 1) []
+-   [SYNC_ONCE now 0 forever emulator nil 1]
+-
+-pgm_cmd_release_h:(pgm [] []
+-   (ptn (fact G:(goal (fact Command:(cmd release [h] ::) Cmd_after: Cmd_before: ::) ::) ::) [])
+-   (ptn (fact (mk.val e1 emulator_state [Holding_obj: Pos_h: Pos_c: Pos_s:] :) After: Before: ::) [])
+-[]
+-   (= (is_sim G) false)
+-   (<> Holding_obj nil)
+-   (< Cmd_after Before)
+-   (> Cmd_before After)
+-[]
+-   ; Inject the fact that the command was executed.
+-   (inj []
+-      (fact Command (+ After 20ms) Before 1 1)
+-      [SYNC_ONCE After 1 1 stdin nil]
+-   )
+-   ; h is now not holding.
+-   (inj [Next_state:(mk.val e1 emulator_state [nil Pos_h Pos_c Pos_s] 1) []])
+-   (inj []
+-      (fact Next_state (+ After sampling_period) (+ Before sampling_period) 1 1)
+-      [SYNC_PERIODIC (+ After sampling_period) 1 1 emulator nil]
+-   )
+-   (prb [1 "print" "pgm_cmd_release_h from command:" [Command]])
+-1) |[]
+-(ipgm pgm_cmd_release_h [] RUN_ALWAYS MAX_TIME VOLATILE NOTIFY 1) []
+-   [SYNC_ONCE now 0 forever emulator nil 1]
+-
+-pgm_cmd_grab_h:(pgm [] []
+-   (ptn (fact G:(goal (fact Command:(cmd grab [h] ::) Cmd_after: Cmd_before: ::) ::) ::) [])
+-   (ptn (fact (mk.val e1 emulator_state [nil Pos_h: Pos_c: Pos_s:] :) After: Before: ::) [])
+-[]
+-   (< (dis Pos_h Pos_s) 0.00001); For h to grab s, they must be at the same position.
+-   (= (is_sim G) false)
+-   (< Cmd_after Before)
+-   (> Cmd_before After)
+-[]
+-   ; Inject the fact that the command was executed.
+-   (inj []
+-      (fact Command (+ After 20ms) Before 1 1)
+-      [SYNC_ONCE After 1 1 stdin nil]
+-   )
+-   ; We already checked that s is at the hand's position. TODO: What if c is also there? 
+-   (inj [Next_state:(mk.val e1 emulator_state [s Pos_h Pos_c Pos_s] 1) []])
+-   (inj []
+-      (fact Next_state (+ After sampling_period) (+ Before sampling_period) 1 1)
+-      [SYNC_PERIODIC (+ After sampling_period) 1 1 emulator nil]
+-   )
+-   (prb [1 "print" "pgm_cmd_grab_h from command:" [Command]])
+-1) |[]
+-(ipgm pgm_cmd_grab_h [] RUN_ALWAYS MAX_TIME VOLATILE NOTIFY 1) []
+-   [SYNC_ONCE now 0 forever emulator nil 1]
+-
+-; Match the emulator state and inject individual mk.val at the same time for each of
+-; the state variables as needed.
+-pgm_inject_mk_vals_holding:(pgm [] []
+-   (ptn (fact (mk.val e1 emulator_state [Holding_obj: Pos_h: Pos_c: Pos_s:] :) After: Before: ::) [])
+-[]
+-   (<> Holding_obj nil)
+-[]
+-   (inj [Val_holding:(mk.val h holding [Holding_obj] 1) []])
+-   (inj []
+-      (fact Val_holding After Before 1 1)
+-      [SYNC_PERIODIC After 1 1 stdin nil]
+-   )
+-   (inj [Val_pos_h:(mk.val h position Pos_h 1) []])
+-   (inj []
+-      (fact Val_pos_h After Before 1 1)
+-      [SYNC_PERIODIC After 1 1 stdin nil]
+-   )
+-   (inj [Val_pos_c:(mk.val c position Pos_c 1) []])
+-   (inj []
+-      (fact Val_pos_c After Before 1 1)
+-      [SYNC_PERIODIC After 1 1 stdin nil]
+-   )
+-   (inj [Val_pos_s:(mk.val s position Pos_s 1) []])
+-   (inj []
+-      (fact Val_pos_s After Before 1 1)
+-      [SYNC_PERIODIC After 1 1 stdin nil]
+-   )
+-1) |[]
+-(ipgm pgm_inject_mk_vals_holding [] RUN_ALWAYS MAX_TIME VOLATILE NOTIFY 1) []
+-   [SYNC_ONCE now 0 forever emulator nil 1]
+-
+-; The same as pgm_inject_mk_vals_holding for the case when not holding.
+-pgm_inject_mk_vals_not_holding:(pgm [] []
+-   (ptn (fact (mk.val e1 emulator_state [nil Pos_h: Pos_c: Pos_s:] :) After: Before: ::) [])
+-|[]
+-[]
+-   (inj [Val_holding:(mk.val h holding [] 1) []])
+-   (inj []
+-      (fact Val_holding After Before 1 1)
+-      [SYNC_PERIODIC After 1 1 stdin nil]
+-   )
+-   (inj [Val_pos_h:(mk.val h position Pos_h 1) []])
+-   (inj []
+-      (fact Val_pos_h After Before 1 1)
+-      [SYNC_PERIODIC After 1 1 stdin nil]
+-   )
+-   (inj [Val_pos_c:(mk.val c position Pos_c 1) []])
+-   (inj []
+-      (fact Val_pos_c After Before 1 1)
+-      [SYNC_PERIODIC After 1 1 stdin nil]
+-   )
+-   (inj [Val_pos_s:(mk.val s position Pos_s 1) []])
+-   (inj []
+-      (fact Val_pos_s After Before 1 1)
+-      [SYNC_PERIODIC After 1 1 stdin nil]
+-   )
+-1) |[]
+-(ipgm pgm_inject_mk_vals_not_holding [] RUN_ALWAYS MAX_TIME VOLATILE NOTIFY 1) []
+-   [SYNC_ONCE now 0 forever emulator nil 1]
++[]
++   (cmd release [H] 1)
++1) |[]
++(ipgm pgm_eject_cmd_release [] RUN_ALWAYS MAX_TIME VOLATILE NOTIFY 1) []
++   [SYNC_ONCE now 0 forever primary nil 1]
