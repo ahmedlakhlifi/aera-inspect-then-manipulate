@@ -3,14 +3,14 @@ setlocal
 title AERA - Inspect then Manipulate
 cd /d "%~dp0"
 echo 1. Inspect then manipulate - find ATLAS and place it on the target
-echo 2. Failed grasp - watch the teaching attempts and test what AERA learns
+echo 2. Grasp prediction after a failure - compare AERA with a threshold planner
 choice /c 12 /n /m "Choose 1 or 2: "
 if errorlevel 3 exit /b 1
 if errorlevel 2 goto exception
 if not errorlevel 1 exit /b 1
 
 echo AERA chooses high-level commands using supplied models.
-echo AERA compares the SIFT evidence in each wrist view with past successful and failed grasps.
+echo A custom program inside AERA compares the SIFT match counts with past grasp outcomes.
 echo It can inspect again, start moving, or finish without a grasp.
 python prepare_experiments.py inspection
 if errorlevel 1 exit /b 1

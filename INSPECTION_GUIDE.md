@@ -1,110 +1,52 @@
-# AERA selects an inspection action
+# Inspect then Manipulate experiment guide
 
-Launch **AERA - Inspect then Manipulate** or `Run-AERA-Inspection.cmd`. Select **1** for the live inspect-and-place demo. Select **2** for the separate failed-grasp experiment. Option 2 opens Webots for three teaching attempts, runs native AERA on their measured outcomes, and opens a local results page with the learned rule and the simple planner comparison. The eight test pickups in the two comparison layouts were recorded previously. Each launch saves its measurements and report under `native-studies/demo-*/`.
-The engine and device bridge use ports 8096 and 8123. Each run starts its own Webots IPC endpoint.
-The desktop demo now uses one AERA command per look. See `inspection_policy.py` for the Replicode acceptance and retry rules and `inspection-decisions.json` in each new run for verified feature counts and commands.
+The two options in `Run-AERA-Inspection.cmd` address different questions. Option 1 asks when the robot has enough visual evidence to approach ATLAS. Option 2 asks whether AERA can learn an exception to a grasp prediction and apply it in another layout. The [README](README.md) lists the dependencies and build commands.
 
-## Learning when to stop
+## Option 1 — Wrist-camera inspection
 
-The desktop shortcut starts with the measured Webots grasps in `memory/inspection-training.txt`. A native AERA user program ranks anonymous masks from their registered SIFT IDs, then compares target votes and their lead over competing votes to recorded attempts. A majority of successes among equally near examples predicts a successful grasp. Replicode issues the next inspection, accepts a mask, or exhausts five preset wrist poses. The registration, ranking, learning algorithm, scan order and motor skills are supplied.
+The goal is to place ATLAS on the green marker. The experiment supplies the target identity, destination arc, five possible wrist poses and their order, and the movement, grasp and release skills. AERA can request the next view, accept a region for approach or end the search.
 
-After a live grasp, Webots measures whether the requested target stayed at least 12 mm above its pre-grasp height at two successive readings. AERA receives that outcome after acting. Interactive runs save the measured lesson for later launches even if transport subsequently fails. Use `--frozen-stop --lessons memory/inspection-training.txt` for a fixed evaluation policy, or `--stop-policy fixed` to replay the earlier eight-ID/three-vote rule.
+1. **Observe.** Each `CMD inspect` moves the wrist to one preset pose. Python uses FastSAM to segment the image and SIFT to match features against registered textures for ATLAS, BIRCH and CEDAR. Depth and joint encoders provide the position estimate. The textures are also available as [reference images](assets).
+2. **Send the evidence.** The `LOOK` message carries the look number, hand position, holding state and a list of anonymous regions. For each region it contains the image center, the estimated position on the arm’s arc (or `-1` if unavailable), and the individual SIFT IDs. The C++ adapter delivers those IDs to AERA in `sift_members` facts. The images and 128-value descriptors stay in Python.
+3. **Choose an action.** A custom C++ program inside AERA counts the registered IDs in each region. It uses the number of ATLAS matches and their lead over competing evidence to compare the candidate with previous grasp attempts. A majority of successful grasps among the closest examples gives a positive forecast. The supplied Replicode policy accepts the candidate on a positive forecast. Otherwise it requests the next pose or ends the search after the fifth look.
+4. **Act and measure.** When AERA accepts a region, the adapter returns `BOUND <look> <region> <arc>`. The supplied manipulation models can then use that arc to select commands. Python executes the motor skills in Webots. A grasp counts as successful training feedback when ATLAS remains at least 12 mm above its initial height at both measurement times. Final placement is scored separately.
 
-For the paired comparison, `stop_trials.py` writes the training schedule, held-out layouts, view orders and scoring criterion before collecting frames and physics outcomes. Pass its study directory to `compare_stopping.py` to test every training prefix against the fitted threshold planner. The report in each evaluation directory gives decisions, incorrect grasps and looks by training budget. Both policies use the same recorded wrist views. Inspect `attempt.json` in a trial directory for the selected mask, measured heights and outcome.
+### Stopping policies
 
-## AERA's native grasp-exception experiment
+The default policy reads teaching examples generated locally in `memory/inspection-training.txt`. Interactive runs can add a measured grasp outcome for future runs. To evaluate the same examples across runs, use `--frozen-stop --lessons memory/inspection-training.txt`. The alternative `--stop-policy fixed` accepts a reachable region with at least eight ATLAS matches and a lead of at least three. In both policies the reference identities and the rule for issuing each command are supplied.
 
-Run `Replay-Native-Grasp-Exception.cmd` in this folder for the revised exact-reading comparison. Use `Replay-Native-Grasp-Exception.cmd numeric` for the original numeric representation and its report in `native-studies/alignment-01/evaluation-*`. Both exception experiments use the stock AERA prediction-failure extractor and a supplied general grasp-effect model. The ordinary desktop demonstration uses the added exemplar learner.
+For a paired comparison, [stop_trials.py](stop_trials.py) records the schedule and scoring criterion before collecting the trials. [compare_stopping.py](compare_stopping.py) evaluates each training prefix against a threshold planner on the same recorded wrist views.
 
-To collect an independent copy of the physical trials, run `python native_grasp_trials.py <new-study-folder>` in the demo’s Webots-capable Python environment, followed by `python native_grasp_study.py <new-study-folder> --prepare` and `python native_grasp_study.py <new-study-folder>`. Each held-out goal replay gets pre-grasp camera evidence and encoder error. Physical outcomes are opened for scoring after decisions have been saved.
+## Option 2 — Grasp prediction after a failure
 
-## Testing whether the encoder reading survives abstraction
+The teaching sequence calls for two aligned grasps and one grasp offset by three arc units. The program checks that the first two lifted ATLAS and the third missed before continuing. For each attempt, AERA receives the number of target matches, the vote margin, the measured alignment error and the grasp outcome. It starts with a supplied model that predicts a successful grasp. AERA’s native prediction-failure mechanism can learn a condition that blocks this prediction.
 
-The revised encoder-representation test uses the same three teaching grasps as the original alignment study. From this folder, run `python value_preserving_trials.py` with the demo's Webots Python installation to collect the two fresh layouts. Then run `python value_preserving_study.py` to replay the frozen queries through the Ubuntu engine. Each possible rounded encoder reading gets a distinct neutral symbol. Training supplies the association between a reading and a failed grasp. The report in `native-studies/encoder-values-01/evaluation-*` separates seen and unseen offsets and links the actual learned Replicode. The same measurement is available as an integer to the threshold planner.
+The test uses eight separately recorded pickups in two other layouts. AERA and a decision tree with one split receive the same pre-grasp measurements. One AERA condition represents each possible rounded alignment error with its own symbol, such as `reading_3`. The planner receives the same reading as an integer. The code saves the decisions before scoring them against the recorded lifts. In the report, *withhold* means that AERA emitted no grasp goal during the test interval. The results distinguish offsets seen in teaching from new offsets.
 
-## Archived single-sweep experiment
-
-The wrist starts at its normal home posture. The requested ATLAS object is
-outside that camera view. Python reports `localized=0` and withholds object
-position. A supplied Replicode drive asks for localization. The authored
-`M_inspect` model predicts that `measure [h]` can obtain it. AERA uses backward
-chaining to select that command; the C++ adapter sends `CMD inspect 0`.
-
-Python executes a supplied camera search at arcs 20, 15, 10, 5, 0, stopping once
-the object and destination have both been observed. It returns to the home
-posture. FastSAM segments regions, SIFT matches the supplied reference, and
-depth plus calibrated encoder kinematics produce world coordinates. AERA
-then receives `localized=1` and the measured object arc, and selects the
-existing movement/grab/release skills to satisfy the manipulation goals.
-
-The initial scan is **not called by startup or a Python uncertainty rule**.
-Only receipt of an AERA inspection command dispatches the search skill.
+Run `Replay-Native-Grasp-Exception.cmd` to repeat the comparison on local observations. Its `numeric` argument selects the original numeric alignment study. For a separate trial collection, run `python native_grasp_trials.py <study-folder>`, then `python native_grasp_study.py <study-folder> --prepare` and `python native_grasp_study.py <study-folder>`. The scripts [value_preserving_trials.py](value_preserving_trials.py) and [value_preserving_study.py](value_preserving_study.py) implement the comparison using distinct symbols for the encoder readings.
 
 ## Inspection source files
 
-1. `inspection.replicode`: `M_inspect`, its context model, the localization
-   goal, and the program that forwards only non-simulated command goals.
-2. `seed.py`: combines the supplied sensing and manipulation models;
-   transport is gated on actual localization. The ontology is declared first.
-3. `adapter/webots_io.h`: injects timestamped `localized` facts,
-   withholds unknown positions, and translates `measure` to `CMD inspect`.
-4. `run.py`: forwards observations and executes commands received from AERA.
-5. `controller.py`, `inspect_workspace`: supplies the bounded camera trajectory.
-6. `wrist_vision.py`: obtains identity/position from pixels and encoders.
+| Question | Source |
+| --- | --- |
+| What does Python send after a look? | [inspection_features.py](inspection_features.py) builds the message. [run.py](run.py) sends it and records the reply. |
+| Where do SIFT IDs enter AERA? | [inspection_io.inc](adapter/inspection_io.inc) creates the input facts. [inspection_support.cpp](adapter/inspection_support.cpp) counts matches and computes the example-based forecast. |
+| Where are inspection and retry defined? | [inspection.replicode](inspection.replicode) defines the sensing model and localization goal. [inspection_policy.py](inspection_policy.py) generates the Replicode for accepting a region, requesting another look or ending the search. |
+| How does the robot carry out a command? | [seed.py](seed.py) assembles the supplied models. [controller.py](controller.py) executes the corresponding skills in Webots. |
+| Where can I inspect a learned grasp exception? | [native_grasp_engine.py](native_grasp_engine.py) builds the teaching and test queries. [value_preserving_study.py](value_preserving_study.py) identifies learned conditions in the engine trace. |
 
-Protocol: `STATE hand unused object held localized`. The unused field remains
-100 for compatibility. When localized=0 the object field is a wire placeholder
-and is NOT injected as an AERA position fact. The engine receives one requested
-object, not every detected region or the 128 SIFT descriptor numbers.
+## Reading a run
 
-## Evidence
+Option 1 writes a timestamped directory under `results/`. Its `report.html` summarizes the run. For each inspected view, `inspection-decisions.json` records the feature counts and engine reply. Use `aera-protocol.jsonl` for the messages exchanged with AERA, `events.json` for the executed commands, and `summary.json` for the placement score or search outcome. The camera images, engine trace (`runtime_out.txt`) and decompiled models (`decompiled_objects.txt`) support inspection of individual decisions.
 
-Each launch saves a dated `results` folder, linked by `latest-results.txt`.
-Read `report.html`, `summary.json`, `aera-protocol.jsonl`, `events.json`,
-`inspection-observations.json`, `runtime_out.txt`, and `decompiled_objects.txt`.
-RGB/depth files and independent simulator scoring are saved separately.
+Option 2 writes `native-studies/demo-*/report.html`. The comparison links each test decision to the Webots pickup outcome and any matching learned alignment condition. A control repeats the query with prediction-failure learning disabled.
 
-`test_engine_inspection.py` tests the real engine against a **synthetic device**:
-unknown position with the sensing model, unknown position with the model removed,
-and position already known. It expects inspection only in the first case,
-no manipulation in the disabled-model case, and successful placement in the
-other two. These controls are evidence about reasoning/dispatch, not vision.
+## Earlier single-sweep experiment
 
-## What is supplied and what remains future work
+An earlier version issued one inspection command for an entire camera sweep. Python returned a `STATE` message containing the recognized object position once localization succeeded. In the archived run of 18 October 2026, the camera found ATLAS at the third pose (arc 10). Five manipulation commands followed, and the final placement error was 20.6 mm against a 55 mm tolerance. The current Option 1 issues a separate command for each look and receives feature IDs for each region.
 
-We supply the sensing model, references, target goal, task ordering, calibrated
-coordinate system, scan trajectory and motor skills. AERA selects commands using
-those models. It does not learn the sensing model or individual viewpoints here.
-`localized` is binary acquisition state, not calibrated probabilistic confidence.
-Cached positions remain known when out of view; no stale-position expiry or
-hidden-displacement recovery is claimed. Contact skills still require visibility.
-The target marker must agree with the supplied goal arc; arbitrary 3D planning,
-obstacle avoidance and general object discovery remain outside this experiment.
+[test_engine_inspection.py](test_engine_inspection.py) uses a synthetic device to check the original sensing model with an unknown position, with the sensing model removed, and with an already known position. [test_inspection_ids.py](test_inspection_ids.py) checks the per-view policy with controlled SIFT inputs.
 
-## Runtime and build provenance
+## Runtime
 
-Webots and the Python vision pipeline run on Windows. The native AERA engine runs in Ubuntu. The build script writes the executable path and SHA-256 digest to `linux-build.json`.
-
-Besides the new adapter, the Linux build applies GCC compatibility fixes from the
-existing visualiser port and two CoreLibrary fixes: recursive critical sections
-to match Windows semantics, and true-on-timeout semaphore return semantics for
-the existing job queue. These changes are explicit in `build_linux.py`; this is
-the IIIM codebase with documented portability patches, not a byte-identical build.
-The source retains its original license notices. Rebuild with
-`Build-Linux-Adapter.cmd` using the existing Ubuntu compiler/CMake installation.
-
-
-## Verified first run (18 October 2026)
-
-All three synthetic-device engine controls passed. The Webots run
-`results/20261018-174817` began with localized=0. AERA issued one inspection,
-which found ATLAS on the third camera viewpoint (arc 10), followed by five
-manipulation commands. Camera, identity and independent physical checks passed.
-Final physical target error was 20.6 mm against a 55 mm tolerance.
-This is one demonstrated scene, not a statistical robustness result.
-The separate camera viewer displays perception; duplicate Webots camera overlays
-are hidden in the saved layout for the next launch.
-
-## Readable object identities (18 October 2026)
-ATLAS is yellow with a large A, BIRCH red with B, and CEDAR blue with C. Distinct irregular landmarks remain on each face for SIFT matching. The generated texture PNGs are also the registered reference images. Color is a human aid, not the identity classifier. New landmarks use wrist_features_abc_v1.sqlite; the old feature database is preserved. Geometry and AERA models are unchanged.
-
+Webots and the vision pipeline run on Windows. The native AERA engine runs in Ubuntu and exchanges messages with the Python bridge over local ports 8096 and 8123. [build_linux.py](build_linux.py) applies the adapter and Linux compatibility changes, including recursive critical sections and semaphore timeout handling. It records the executable path and SHA-256 digests in `linux-build.json`.

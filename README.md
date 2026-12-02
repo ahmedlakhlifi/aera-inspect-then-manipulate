@@ -1,11 +1,11 @@
 # AERA Inspect then Manipulate
 
-Can a robot use a wrist camera to decide when it has enough evidence to reach for an object? This Webots experiment puts an RGB-D camera on a Niryo Ned arm and gives AERA a goal of placing a textured block called ATLAS on a green target.
+This Webots project uses a wrist-mounted RGB-D camera on a simulated Niryo Ned arm. It tests when to stop looking for the textured block ATLAS and when to attempt a grasp after an earlier grasp failed.
 
 ## The two experiments
 
-1. **Inspect then manipulate.** At each preset wrist pose, Python segments the camera image with FastSAM, matches SIFT descriptors to supplied references, and sends AERA the individual feature IDs and estimated arc position for each region. A custom C++ user program counts the evidence. Supplied Replicode rules use its result to request another look, accept a region, or end the search. Webots executes the selected motor skills. The default stopping policy compares the evidence with measured grasp examples. The earlier fixed-policy demonstration uses a minimum of eight target matches and a lead of three.
-2. **Learn from a failed grasp.** Webots runs three teaching attempts. AERA receives pre-grasp visual evidence, measured alignment, and the lift outcome. Its native prediction-failure learner can form an exception to the supplied grasp model. The evaluation compares its decisions with a fitted one-split planner on eight separately recorded Webots pickups across two other layouts. Both receive the same measurements. This experiment tests grasp alignment. The SIFT-to-object reference identities are supplied.
+1. **Inspect then manipulate.** At each preset wrist pose, Python segments the camera image with FastSAM, matches SIFT descriptors to supplied references, and sends AERA the individual feature IDs and estimated arc position for each region. A custom C++ program inside AERA counts matches to each reference object. Supplied Replicode rules use its result to request another look, accept a region, or end the search. Webots executes the selected motor skills. The default policy uses a supplied nearest-example algorithm to compare the current counts with past Webots grasp outcomes. The fixed policy requires at least eight ATLAS matches and a lead of at least three.
+2. **Learn from a failed grasp.** Webots runs three teaching attempts. AERA receives pre-grasp visual evidence, measured alignment, and the lift outcome. The test examines whether AERA’s native learning mechanism can use a failed prediction to form an exception to the supplied grasp model. It compares AERA’s decisions with those of a decision tree with one split, fitted to the same three attempts. Both systems receive the same pre-grasp measurements for each of the eight test pickups in two other layouts. The SIFT reference identities are supplied in both experiments.
 
 ## Running on Windows
 
@@ -24,7 +24,7 @@ For the fixed stopping policy, run `python run.py --camera wrist --stop-policy f
 | Send wrist observations and receive AERA commands | [run.py](run.py) |
 | Count the registered SIFT IDs in each region | [inspection_support.cpp](adapter/inspection_support.cpp) |
 | Decide when to inspect again or accept a region | [inspection_policy.py](inspection_policy.py) |
-| Define inspection and derive the task seed | [inspection.replicode](inspection.replicode) and [seed.py](seed.py) |
+| Define the inspection goal and assemble the initial Replicode models | [inspection.replicode](inspection.replicode) and [seed.py](seed.py) |
 | Execute the selected action in Webots | [controller.py](controller.py) |
 | Inspect the native-learning experiment and its controls | [grasp_exception_demo.py](grasp_exception_demo.py) and [value_preserving_study.py](value_preserving_study.py) |
 

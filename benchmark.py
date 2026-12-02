@@ -8,12 +8,12 @@ def report(out,rows):
     with (out/'results.csv').open('w',newline='') as f:
         writer=csv.DictWriter(f,fieldnames=list(rows[0]));writer.writeheader();writer.writerows(rows)
     body=''.join('<tr>'+''.join(f'<td>{html.escape(str(r[k]))}</td>' for k in ('scenario','vision','outcome','commands','position_error_m','reason'))+'</tr>' for r in rows)
-    (out/'report.html').write_text('''<!doctype html><meta charset="utf-8"><title>Ned perception comparison</title>
+    (out/'report.html').write_text('''<!doctype html><meta charset="utf-8"><title>Ned wrist-camera scenario checks</title>
 <style>body{font:17px/1.5 system-ui;max-width:1300px;margin:35px auto;color:#182536;background:#f5f8fc}table{border-collapse:collapse;width:100%}td,th{padding:10px;border-bottom:1px solid #bac6d4}h1{color:#153961}</style>
-<h1>Same robot, different perception</h1><p>Original IIIM AERA with supplied models. FastSAM instance masks + SIFT identity versus a magenta-color baseline. The green target marker is detected by color in both modes. Textured labels and affine reference templates are supplied. No AERA learning is tested.</p>
+<h1>Wrist-camera scenario checks</h1><p>The perception column records the setting requested on the command line. The wrist-camera controller uses FastSAM and SIFT for both settings. These rows therefore describe repeated runs of the wrist pipeline. They cannot establish a comparison with color-only object recognition.</p>
 <p>Positive tasks require correct identity, physical placement within 55 mm, and an empty hand. In the absent-reference case the engine can inspect up to five times and must end the search before manipulation.</p>
-<table><tr><th>Scene</th><th>Perception</th><th>Outcome</th><th>Commands</th><th>Physical error (m)</th><th>Reason</th></tr>'''+body+'''</table>
-<p>This is a small reproducible integration suite, not a statistical robustness claim. Same-color distractors deliberately expose the color baseline's inability to identify texture. No comparison to stronger trackers or learned object recognition baselines is made. Lighting, background and partial occlusion are controlled changes; physical dynamics are unchanged.</p>
+<table><tr><th>Scene</th><th>Requested vision setting</th><th>Outcome</th><th>Commands</th><th>Physical error (m)</th><th>Reason</th></tr>'''+body+'''</table>
+<p>The suite exercises the same manipulation task under changes in lighting, background, visibility and target presence. Each row describes a single run.</p>
 <p>Each row's evidence directory is recorded in results.json/results.csv. Raw pixels, decoded proposals, SIFT scores, AERA actions and independent simulator checks are saved per run.</p>''',encoding='utf-8')
 
 def main():

@@ -67,7 +67,9 @@ def show_results(study, evaluation):
         rows.append(f"<tr><td>{escape(scene)} {seed}</td><td>{offset}</td><td>{decide(native['decision'])}</td>"
                     f"<td>{decide(obs['stump'])}</td><td>{outcome}</td></tr>")
     rules = dict(matched)
-    rules_html = ", ".join(f'<a href="{path}"><code>{escape(field)}</code></a>' for field,path in rules.items()) or "none"
+    rule_links = ", ".join(f'<a href="{path}"><code>{escape(field)}</code></a>' for field,path in rules.items())
+    rule_summary = (f"Alignment conditions that matched during testing include {rule_links}."
+                    if rules else "The trace contains no matching learned alignment condition for these test queries.")
     n = scores["denominators"]["all"]
     counts = scores["counts"]
     score_text = f"AERA {counts['tokens']['all']}/{n} · Simple planner {counts['stump']['all']}/{n}"
@@ -78,12 +80,12 @@ def show_results(study, evaluation):
 body{{max-width:1060px;margin:32px auto;padding:0 20px;font:19px/1.45 'Segoe UI',sans-serif;color:#18312e;background:#f8f7f2}}
 h1,h2{{line-height:1.15}}.photos{{display:flex;flex-wrap:wrap;gap:14px}}figure{{flex:1 1 220px;margin:0}}
 img{{width:100%;display:block}}figcaption{{padding:8px 0}}table{{border-collapse:collapse;width:100%}}td,th{{text-align:left;padding:7px;border-bottom:1px solid #bed0c7}}th{{background:#e0ede6}}a{{color:#185e4f}}
-</style><h1>What did AERA learn after a failed grasp?</h1>
+</style><h1>Grasp prediction after a failed pickup</h1>
 <h2>Three teaching attempts in this run</h2><div class="photos">{''.join(teaching)}</div>
-<p>We supplied a model predicting a lift after a grasp. Webots measured the outcomes. AERA received these outcomes, camera match counts and the measured alignment reading.</p>
-<h2>AERA's learned exception</h2><p>The gripper came down three alignment units away on the third attempt. AERA received a measurement named <code>reading_3</code>. Its general grasp model predicted a lift.</p>
-<p>Open the condition that AERA learned after the miss: {rules_html}. With learning enabled, AERA withheld {withheld} of the {n} test grasps. With prediction-failure learning switched off, it withheld {control_withheld}.</p>
-<h2>Two new layouts · {score_text}</h2><p>AERA made fresh decisions on eight previously recorded wrist observations. Each decision was checked against an independently recorded Webots pickup.</p>
+<p>The supplied model predicts that grasping the candidate will leave it in the hand. For each teaching attempt, AERA received the camera match count, the vote margin, the alignment reading and the measured lift outcome.</p>
+<h2>Alignment conditions in the engine trace</h2><p>On the third teaching attempt, the measured alignment error was three arc units. AERA received this value as <code>reading_3</code>. ATLAS stayed on the table.</p>
+<p>{rule_summary} With learning enabled, AERA emitted no grasp goal in {withheld} of {n} test queries. With prediction-failure learning disabled, the count was {control_withheld} of {n}.</p>
+<h2>Two new layouts · {score_text}</h2><p>Each row compares a decision from AERA and a decision from the fitted planner with a separately measured Webots pickup. The scores count correct decisions across the {n} test queries.</p>
 <table><thead><tr><th>Test layout</th><th>Offset</th><th>AERA</th><th>Simple planner</th><th>Webots pickup</th></tr></thead><tbody>{''.join(rows)}</tbody></table>
 <p><a href="{evaluation.name}/report.md">Full comparison and controls</a> · <a href="{evaluation.name}/frozen-decisions.json">Engine decisions</a></p></html>"""
     (study / "report.html").write_text(page, encoding="utf-8")

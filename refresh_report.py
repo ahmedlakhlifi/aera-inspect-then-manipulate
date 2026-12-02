@@ -1,4 +1,4 @@
-"""Refresh presentation HTML without changing saved experimental evidence."""
+"""Regenerate the inspection report from the saved measurements and command log."""
 from pathlib import Path
 import json,shutil
 from inspection_report import write_report
