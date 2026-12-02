@@ -40,7 +40,7 @@ existing movement/grab/release skills to satisfy the manipulation goals.
 The initial scan is **not called by startup or a Python uncertainty rule**.
 Only receipt of an AERA inspection command dispatches the search skill.
 
-## Files to show your supervisor
+## Inspection source files
 
 1. `inspection.replicode`: `M_inspect`, its context model, the localization
    goal, and the program that forwards only non-simulated command goals.
